@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { avatarFor, short, themeFor } from "../lib/look.js";
+import { SHOW_OUR_IDEA } from "../lib/flags.js";
+import { useWatchSignal } from "../lib/watched.js";
 import Icon from "./Icon.jsx";
 import IgEmbed from "./IgEmbed.jsx";
 import IdeaFace from "./IdeaFace.jsx";
@@ -9,8 +11,8 @@ import StatusMenu from "./StatusMenu.jsx";
  * One idea in the feed. The front is the original Instagram post; flip it to see our version.
  * Double-tap our card to heart it, like Instagram.
  */
-export default function FeedPost({ idea, mode, liked, saved, status, onLike, onSave, onStatus, onOpen, onShare }) {
-  const [flipped, setFlipped] = useState(mode === "ours");
+export default function FeedPost({ idea, mode, liked, saved, status, watched, onWatched, onLike, onSave, onStatus, onOpen, onShare }) {
+  const [flipped, setFlipped] = useState(SHOW_OUR_IDEA && mode === "ours");
   const [burst, setBurst] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const tapTimer = useRef(0);
@@ -18,7 +20,11 @@ export default function FeedPost({ idea, mode, liked, saved, status, onLike, onS
   const theme = themeFor(idea.theme);
 
   // the global "Originals / Our ideas" switch flips every card
-  useEffect(() => setFlipped(mode === "ours"), [mode]);
+  useEffect(() => setFlipped(SHOW_OUR_IDEA && mode === "ours"), [mode]);
+
+  const media = useRef(null);
+  const [ready, setReady] = useState(false);
+  useWatchSignal(media, { active: idea.kind === "video" && !flipped, ready, onWatched });
 
   function heart() {
     if (!liked) onLike(true);
@@ -54,28 +60,32 @@ export default function FeedPost({ idea, mode, liked, saved, status, onLike, onS
         <StatusMenu idea={idea} status={status} onChange={onStatus} />
       </header>
 
-      <div className={`ce-flip${flipped ? " flipped" : ""}${idea.kind === "video" ? " tall" : ""}`}>
+      <div ref={media} className={`ce-flip${flipped ? " flipped" : ""}${idea.kind === "video" ? " tall" : ""}`}>
         <div className="ce-flip-inner">
           <div className="ce-flip-face front" aria-hidden={flipped}>
-            <IgEmbed shortcode={idea.shortcode} url={idea.url} />
+            <IgEmbed shortcode={idea.shortcode} onReady={() => setReady(true)} />
           </div>
-          <div
-            className="ce-flip-face back"
-            aria-hidden={!flipped}
-            onClick={tapIdea}
-            role="button"
-            tabIndex={flipped ? 0 : -1}
-            onKeyDown={(e) => e.key === "Enter" && onOpen()}
-            aria-label={`Open idea ${idea.n}. Double tap to heart.`}
-          >
-            <IdeaFace idea={idea} />
-            {burst && <span className="ce-burst" aria-hidden="true"><Icon name="heart" size={96} fill /></span>}
-          </div>
+          {SHOW_OUR_IDEA && (
+            <div
+              className="ce-flip-face back"
+              aria-hidden={!flipped}
+              onClick={tapIdea}
+              role="button"
+              tabIndex={flipped ? 0 : -1}
+              onKeyDown={(e) => e.key === "Enter" && onOpen()}
+              aria-label={`Open idea ${idea.n}. Double tap to heart.`}
+            >
+              <IdeaFace idea={idea} />
+              {burst && <span className="ce-burst" aria-hidden="true"><Icon name="heart" size={96} fill /></span>}
+            </div>
+          )}
         </div>
-        <button type="button" className="ce-flip-btn" onClick={() => setFlipped((f) => !f)}>
-          <Icon name={flipped ? "image" : "bulb"} size={15} weight="r" />
-          {flipped ? "See original" : "Our idea"}
-        </button>
+        {SHOW_OUR_IDEA && (
+          <button type="button" className="ce-flip-btn" onClick={() => setFlipped((f) => !f)}>
+            <Icon name={flipped ? "image" : "bulb"} size={15} weight="r" />
+            {flipped ? "See original" : "Our idea"}
+          </button>
+        )}
       </div>
 
       <div className="ce-post-actions">
@@ -84,9 +94,9 @@ export default function FeedPost({ idea, mode, liked, saved, status, onLike, onS
         </button>
         <button type="button" className="ce-act" onClick={onOpen} aria-label="Open idea"><Icon name="chat" size={26} weight="r" /></button>
         <button type="button" className="ce-act" onClick={onShare} aria-label="Copy brief for WhatsApp"><Icon name="send" size={26} weight="r" /></button>
-        <a className="ce-act" href={idea.url} target="_blank" rel="noopener noreferrer" aria-label="Open the original on Instagram">
-          <Icon name="arrowUpRight" size={25} weight="r" />
-        </a>
+        {idea.kind === "video" && (
+          <button type="button" className="ce-act" onClick={onOpen} aria-label="Play the video"><Icon name="play" size={25} weight="r" /></button>
+        )}
         <button type="button" className={`ce-act ce-save${saved ? " on" : ""}`} onClick={() => onSave(!saved)} aria-pressed={saved} aria-label={saved ? "Remove from saved" : "Save"}>
           <Icon name="bookmark" size={26} weight="r" fill={saved} />
         </button>
@@ -107,7 +117,7 @@ export default function FeedPost({ idea, mode, liked, saved, status, onLike, onS
           <span className="ce-tag">{idea.brand}</span>
         </div>
         <button type="button" className="ce-more" onClick={onOpen}>Open the full brief</button>
-        <p className="ce-post-time">{idea.kind === "video" ? "Video" : "Image"} idea #{idea.n}</p>
+        <p className="ce-post-time">{idea.kind === "video" ? "Video" : "Image"} idea #{idea.n}{watched ? " · Watched" : ""}</p>
       </div>
     </article>
   );

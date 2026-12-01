@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { STATUSES, THEMES, avatarFor, seededOrder, short, themeFor } from "./lib/look.js";
 import { copyText, useLibrary, usePersistentState, useTheme } from "./lib/store.js";
 import { briefFor, loadIdeas } from "./services/ideas.js";
+import { SHOW_OUR_IDEA } from "./lib/flags.js";
+import { useWatched } from "./lib/watched.js";
+import { useBroken } from "./lib/health.js";
 import Icon from "./components/Icon.jsx";
 import Stories from "./components/Stories.jsx";
 import FeedPost from "./components/FeedPost.jsx";
@@ -47,9 +50,13 @@ function dayOfYear() {
 }
 
 export default function App() {
-  const [ideas, setIdeas] = useState([]);
+  const [allIdeas, setIdeas] = useState([]);
+  const broken = useBroken();
+  // posts that are gone or private are hidden everywhere
+  const ideas = useMemo(() => allIdeas.filter((i) => !broken.has(i.shortcode)), [allIdeas, broken]);
   const [theme, toggleTheme] = useTheme();
   const library = useLibrary();
+  const { mark, watchedLast, wasWatched } = useWatched();
   const [toast, showToast] = useToast();
 
   const [view, setView] = usePersistentState("ce-view", "home");
@@ -83,15 +90,15 @@ export default function App() {
     return c;
   }, [kindPool]);
   const feed = useMemo(
-    () => sortIdeas(kindPool.filter((i) => !themeKey || i.theme === themeKey), sort, seed),
-    [kindPool, themeKey, sort, seed]
+    () => watchedLast(sortIdeas(kindPool.filter((i) => !themeKey || i.theme === themeKey), sort, seed)),
+    [kindPool, themeKey, sort, seed, watchedLast]
   );
 
   // ---------- explore ----------
   const funnels = useMemo(() => [...new Set(ideas.map((i) => i.funnel))], [ideas]);
   const explore = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return sortIdeas(
+    return watchedLast(sortIdeas(
       ideas.filter(
         (i) =>
           (kind === "all" || i.kind === kind) &&
@@ -103,8 +110,8 @@ export default function App() {
       ),
       sort,
       seed
-    );
-  }, [ideas, kind, themeKey, ease, funnel, brand, query, sort, seed]);
+    ));
+  }, [ideas, kind, themeKey, ease, funnel, brand, query, sort, seed, watchedLast]);
 
   // ---------- saved & board ----------
   const saved = useMemo(
@@ -242,7 +249,7 @@ export default function App() {
               {theme === "dark" ? "Light mode" : "Dark mode"}
             </button>
           </nav>
-          <p className="ce-side-tip">Flip a post to see our version. Double-tap our card to heart it. Hearted ideas land on the Board.</p>
+          <p className="ce-side-tip">Heart a post to shortlist it. Hearted ideas land on the Board. Videos you've watched move to the bottom next time.</p>
         </aside>
 
         {/* ---------- centre ---------- */}
@@ -271,14 +278,16 @@ export default function App() {
                 {sortSelect}
               </div>
               <div className="ce-modebar">
-                <div className="ce-seg wide" role="tablist" aria-label="What the cards show">
-                  <button type="button" role="tab" aria-selected={mode === "original"} className={mode === "original" ? "on" : ""} onClick={() => setMode("original")}>
-                    <Icon name="image" size={15} weight="r" /> Originals
-                  </button>
-                  <button type="button" role="tab" aria-selected={mode === "ours"} className={mode === "ours" ? "on" : ""} onClick={() => setMode("ours")}>
-                    <Icon name="bulb" size={15} weight="r" /> Our ideas
-                  </button>
-                </div>
+                {SHOW_OUR_IDEA && (
+                  <div className="ce-seg wide" role="tablist" aria-label="What the cards show">
+                    <button type="button" role="tab" aria-selected={mode === "original"} className={mode === "original" ? "on" : ""} onClick={() => setMode("original")}>
+                      <Icon name="image" size={15} weight="r" /> Originals
+                    </button>
+                    <button type="button" role="tab" aria-selected={mode === "ours"} className={mode === "ours" ? "on" : ""} onClick={() => setMode("ours")}>
+                      <Icon name="bulb" size={15} weight="r" /> Our ideas
+                    </button>
+                  </div>
+                )}
                 <span className="ce-count">
                   {feed.length} {themeKey ? themeFor(themeKey).label.toLowerCase() : ""} ideas
                 </span>
@@ -293,6 +302,8 @@ export default function App() {
                     liked={library.isLiked(i.id)}
                     saved={library.isSaved(i.id)}
                     status={library.statusOf(i.id)}
+                    watched={wasWatched(i.id)}
+                    onWatched={() => mark(i.id)}
                     onLike={(on) => library.toggleLike(i.id, on)}
                     onSave={(on) => { library.toggleSave(i.id, on); showToast(on ? "Saved" : "Removed from saved"); }}
                     onStatus={(s) => setStatus(i, s)}
@@ -337,7 +348,7 @@ export default function App() {
               <p className="ce-count">{explore.length} ideas</p>
               {explore.length ? (
                 <div className="ce-grid">
-                  {explore.map((i) => <Tile key={i.id} idea={i} status={library.statusOf(i.id)} onOpen={() => open(i.id, explore)} />)}
+                  {explore.map((i) => <Tile key={i.id} idea={i} status={library.statusOf(i.id)} watched={wasWatched(i.id)} onOpen={() => open(i.id, explore)} />)}
                 </div>
               ) : (
                 <div className="ce-empty">
@@ -475,6 +486,7 @@ export default function App() {
           saved={library.isSaved(openIdea.id)}
           status={library.statusOf(openIdea.id)}
           note={library.noteOf(openIdea.id)}
+          onWatched={mark}
           onLike={(on) => library.toggleLike(openIdea.id, on)}
           onSave={(on) => { library.toggleSave(openIdea.id, on); showToast(on ? "Saved" : "Removed from saved"); }}
           onStatus={(s) => setStatus(openIdea, s)}

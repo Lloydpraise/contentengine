@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { avatarFor, short, themeFor } from "../lib/look.js";
+import { SHOW_OUR_IDEA } from "../lib/flags.js";
+import { useWatchSignal } from "../lib/watched.js";
 import Icon from "./Icon.jsx";
 import IgEmbed from "./IgEmbed.jsx";
 import IdeaFace from "./IdeaFace.jsx";
@@ -9,11 +11,18 @@ import StatusMenu from "./StatusMenu.jsx";
  * The open idea. Phones get a bottom sheet; wide screens get Instagram's post modal:
  * the original on the left, our brief on the right. ← → move between ideas.
  */
-export default function IdeaSheet({ idea, liked, saved, status, note, onLike, onSave, onStatus, onNote, onShare, onClose, onPrev, onNext }) {
+export default function IdeaSheet({ idea, liked, saved, status, note, onWatched, onLike, onSave, onStatus, onNote, onShare, onClose, onPrev, onNext }) {
   const [side, setSide] = useState("original");
   const [draft, setDraft] = useState(note);
   const avatar = avatarFor(idea.page);
   const theme = themeFor(idea.theme);
+  const media = useRef(null);
+  const [readyId, setReadyId] = useState(null);
+  useWatchSignal(media, {
+    active: idea.kind === "video" && side === "original",
+    ready: readyId === idea.id,
+    onWatched: () => onWatched(idea.id),
+  });
 
   useEffect(() => {
     setDraft(note);
@@ -54,12 +63,14 @@ export default function IdeaSheet({ idea, liked, saved, status, note, onLike, on
         <span className="ce-grabber" aria-hidden="true" />
 
         <div className="ce-sheet-media">
-          <div className="ce-seg" role="tablist">
-            <button type="button" role="tab" aria-selected={side === "original"} className={side === "original" ? "on" : ""} onClick={() => setSide("original")}>Original</button>
-            <button type="button" role="tab" aria-selected={side === "ours"} className={side === "ours" ? "on" : ""} onClick={() => setSide("ours")}>Our idea</button>
-          </div>
-          <div className="ce-sheet-media-box">
-            {side === "original" ? <IgEmbed key={idea.id} shortcode={idea.shortcode} url={idea.url} eager /> : <IdeaFace idea={idea} />}
+          {SHOW_OUR_IDEA && (
+            <div className="ce-seg" role="tablist">
+              <button type="button" role="tab" aria-selected={side === "original"} className={side === "original" ? "on" : ""} onClick={() => setSide("original")}>Original</button>
+              <button type="button" role="tab" aria-selected={side === "ours"} className={side === "ours" ? "on" : ""} onClick={() => setSide("ours")}>Our idea</button>
+            </div>
+          )}
+          <div className="ce-sheet-media-box" ref={media}>
+            {side === "original" ? <IgEmbed key={idea.id} shortcode={idea.shortcode} eager onReady={() => setReadyId(idea.id)} /> : <IdeaFace idea={idea} />}
           </div>
         </div>
 
@@ -124,7 +135,6 @@ export default function IdeaSheet({ idea, liked, saved, status, note, onLike, on
             </div>
             <div className="ce-sheet-ctas">
               <button type="button" className="ce-btn" onClick={() => onShare(draft)}><Icon name="whatsapp" size={17} weight="r" /> Copy brief</button>
-              <a className="ce-btn ghost" href={idea.url} target="_blank" rel="noopener noreferrer"><Icon name="arrowUpRight" size={16} weight="r" /> Instagram</a>
             </div>
           </footer>
         </div>
